@@ -1,0 +1,143 @@
+@page "/todo"
+@using TodoApp.Models
+@inject IJSRuntime JS
+
+<h3>Todo App — Interactive</h3>
+
+<div style="max-width:700px">
+    <div style="margin-bottom:12px;">
+        <input placeholder="Add a todo" @bind="newTodoTitle" @onkeyup="@(e => { if (e.Key == "Enter") AddTodo(); })" />
+        <button @onclick="AddTodo">Add</button>
+    </div>
+
+    <ul>
+        @foreach (var t in todos)
+        {
+            <li style="margin-bottom:8px;">
+                <input type="checkbox" checked="@t.IsDone" @onchange="(ChangeEventArgs e) => OnToggle(t.Id, e)" />
+                <span style="margin-left:8px; text-decoration:@(t.IsDone ? "line-through" : "none")">@t.Title</span>
+                <button style="margin-left:12px" @onclick="() => RemoveTodo(t.Id)">Remove</button>
+                <button style="margin-left:6px" @onclick="() => EditTodoPrompt(t.Id)">Edit</button>
+            </li>
+        }
+    </ul>
+    <div style="margin-top:16px;">
+        <button @onclick="ClearStorage">Clear List</button>
+    </div>
+</div>
+
+@code {
+    private List<TodoItem> todos = new();
+    private string newTodoTitle = string.Empty;
+    private int nextId = 1;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // try load saved items automatically
+        await LoadFromLocalStorage();
+    }
+
+    void AddTodo()
+    {
+        if (string.IsNullOrWhiteSpace(newTodoTitle))
+        {
+            JS.InvokeVoidAsync("alert", "Please enter a todo!");
+            return;
+        }
+        todos.Add(new TodoItem { Id = nextId++, Title = newTodoTitle.Trim(), IsDone = false });
+        newTodoTitle = string.Empty;
+        JS.InvokeVoidAsync("alert", "Todo added successfully");
+        _ = SaveToLocalStorage(); // fire-and-forget save
+    }
+
+    void RemoveTodo(int id)
+    {
+        JS.InvokeVoidAsync("alert", "Todo Item removed");
+        var item = todos.FirstOrDefault(x => x.Id == id);
+        if (item != null) todos.Remove(item);
+        _ = SaveToLocalStorage();
+    }
+
+    void OnToggle(int id, ChangeEventArgs e)
+    {
+        var item = todos.FirstOrDefault(x => x.Id == id);
+        if (item == null) return;
+
+        if (e.Value is bool b) item.IsDone = b;
+        else if (e.Value is string s && bool.TryParse(s, out var parsed)) item.IsDone = parsed;
+
+        // persist
+        _ = SaveToLocalStorage();
+    }
+
+    async Task SaveToLocalStorage()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("localStorage.setItem", "blazor_todos", System.Text.Json.JsonSerializer.Serialize(todos));
+        }
+        catch { /* ignore storage errors in demo */ }
+    }
+
+    async Task LoadFromLocalStorage()
+    {
+        try
+        {
+            var json = await JS.InvokeAsync<string>("localStorage.getItem", "blazor_todos");
+            if (!string.IsNullOrWhiteSpace(json))
+            {
+                var loaded = System.Text.Json.JsonSerializer.Deserialize<List<TodoItem>>(json);
+                if (loaded != null)
+                {
+                    todos = loaded;
+                    // set nextId safely
+                    nextId = todos.Any() ? todos.Max(t => t.Id) + 1 : 1;
+                    StateHasChanged();
+                }
+            }
+        }
+        catch { /* ignore load errors */ }
+    }
+
+    async Task ClearStorage()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("localStorage.removeItem", "blazor_todos");
+            todos.Clear();
+            nextId = 1;
+            StateHasChanged();
+        }
+        catch { }
+    }
+    void EditTodoPrompt(int id)
+    {
+        // call the async JS prompt wrapper
+        _ = EditViaJsPrompt(id);
+    }
+
+    async Task EditViaJsPrompt(int id)
+    {
+        var item = todos.FirstOrDefault(x => x.Id == id);
+        if (item == null) return;
+
+        // Use the injected IJSRuntime to show a browser prompt and get the result
+        // This is async and works in Blazor WebAssembly and Server (in Server it will go via SignalR)
+        string? newVal = null;
+        try
+        {
+            newVal = await JS.InvokeAsync<string?>("prompt", $"Edit todo (current: {item.Title})");
+        }
+        catch
+        {
+            // prompt may be blocked in some browsers or fail in server env — handle gracefully
+        }
+
+        if (!string.IsNullOrWhiteSpace(newVal))
+        {
+            item.Title = newVal.Trim();
+            await SaveToLocalStorage();
+            StateHasChanged();
+        }
+    }
+}

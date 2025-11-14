@@ -1,0 +1,50 @@
+@page "/todoold"
+@using TodoApp.Models
+@inject IJSRuntime JS
+
+<h3>Todo App — Interactive (Client-side)</h3>
+
+<div style="max-width:700px">
+    <div>
+        <input placeholder="Add a todo" @bind="newTodoTitle" @onkeyup="@(e => { if(e.Key == "Enter") AddTodo(); })" />
+        <button @onclick="AddTodo">Add</button>
+    </div>
+
+    <ul>
+        @foreach(var t in todos)
+        {
+            <li>
+                <input type="checkbox" @bind="t.IsDone" />
+                <span style="margin-left:8px; text-decoration:@(t.IsDone ? "line-through" : "none")">@t.Title</span>
+                <button @onclick="() => RemoveTodo(t.Id)" style="margin-left:12px">Remove</button>
+            </li>
+        }
+    </ul>
+</div>
+
+@code {
+    private List<TodoItem> todos = new();
+    private string newTodoTitle = string.Empty;
+    private int nextId = 1;
+
+    void AddTodo()
+    {
+        if(string.IsNullOrWhiteSpace(newTodoTitle))
+        {
+            JS.InvokeVoidAsync(identifier: "alert", args: "Please enter a todo!");
+            return;
+        }
+        else
+        {
+            todos.Add(new TodoItem { Id = nextId++, Title = newTodoTitle.Trim(), IsDone = false });
+            newTodoTitle = string.Empty;
+            JS.InvokeVoidAsync(identifier: "alert", args: "Todo added!");
+        }
+    }
+
+    void RemoveTodo(int id)
+    {
+        var item = todos.FirstOrDefault(x => x.Id == id);
+        if(item != null) todos.Remove(item);
+    }
+}
